@@ -1,6 +1,16 @@
 # Spotify Free Lyrics
 
+> [!IMPORTANT]
+> ### 100% Vibecoded Project
+> This entire extension — code, UI, and documentation — was **100% vibecoded with AI**.
+
 A lightweight, 100% free Chrome/Edge/Brave (Manifest V3) browser extension that brings **real-time synced lyrics** directly into the **Spotify Web Player** (`open.spotify.com`) — no Spotify Premium or API keys required.
+
+## Screenshots
+
+| Synced Lyrics View | Extension Popup |
+| :---: | :---: |
+| ![Synced Lyrics View](screenshots/lyrics-view.png) | ![Extension Popup](screenshots/popup.png) |
 
 ## Features
 

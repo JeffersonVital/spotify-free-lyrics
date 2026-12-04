@@ -702,28 +702,26 @@
     el.innerHTML = `
       <div class="sfl-bg-blur" aria-hidden="true"></div>
       <header class="sfl-header">
-        <div class="sfl-header-top">
-          <div class="sfl-track-meta">
-            <div class="sfl-track-title">Loading...</div>
-            <div class="sfl-track-artist"></div>
+        <div class="sfl-track-meta">
+          <div class="sfl-track-title">Loading...</div>
+          <div class="sfl-track-sub">
+            <span class="sfl-track-artist"></span>
+            <span class="sfl-badge is-muted">Waiting</span>
+          </div>
+        </div>
+        <div class="sfl-header-tools">
+          <button type="button" class="sfl-mini-btn sfl-translate-btn" title="Translate lyrics" hidden>Translate</button>
+          <button type="button" class="sfl-icon-btn sfl-copy-btn" title="Copy lyrics" hidden>⧉</button>
+          <div class="sfl-font-controls">
+            <button type="button" class="sfl-mini-btn sfl-font-minus" title="Decrease font size">A-</button>
+            <button type="button" class="sfl-mini-btn sfl-font-plus" title="Increase font size">A+</button>
+          </div>
+          <div class="sfl-sync-controls" hidden>
+            <button type="button" class="sfl-mini-btn sfl-offset-minus" title="Delay lyrics 0.5s">-0.5s</button>
+            <span class="sfl-offset-value">0.0s</span>
+            <button type="button" class="sfl-mini-btn sfl-offset-plus" title="Advance lyrics 0.5s">+0.5s</button>
           </div>
           <button type="button" class="sfl-icon-btn sfl-close-btn" title="Close lyrics (L)">✕</button>
-        </div>
-        <div class="sfl-header-actions">
-          <span class="sfl-badge is-muted">Waiting</span>
-          <div class="sfl-header-tools">
-            <button type="button" class="sfl-mini-btn sfl-translate-btn" title="Translate lyrics" hidden>Translate</button>
-            <button type="button" class="sfl-icon-btn sfl-copy-btn" title="Copy lyrics" hidden>⧉</button>
-            <div class="sfl-font-controls">
-              <button type="button" class="sfl-mini-btn sfl-font-minus" title="Decrease font size">A-</button>
-              <button type="button" class="sfl-mini-btn sfl-font-plus" title="Increase font size">A+</button>
-            </div>
-            <div class="sfl-sync-controls" hidden>
-              <button type="button" class="sfl-mini-btn sfl-offset-minus" title="Delay lyrics 0.5s">-0.5s</button>
-              <span class="sfl-offset-value">0.0s</span>
-              <button type="button" class="sfl-mini-btn sfl-offset-plus" title="Advance lyrics 0.5s">+0.5s</button>
-            </div>
-          </div>
         </div>
       </header>
       <div class="sfl-body"></div>
@@ -812,8 +810,7 @@
 
   const MIC_SVG = `
     <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-      <path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1z"/>
-      <path d="M3.5 7.5a.5.5 0 0 1 1 0 3.5 3.5 0 0 0 7 0 .5.5 0 0 1 1 0 4.502 4.502 0 0 1-4 4.472V13.5h2a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1h2v-1.528a4.502 4.502 0 0 1-4-4.472z"/>
+      <path d="M13.426 2.574a2.831 2.831 0 0 0-4.797 1.55l3.247 3.247a2.831 2.831 0 0 0 1.55-4.797zM10.5 8.118l-2.619-2.62A63303.13 63303.13 0 0 0 4.74 9.075L2.065 12.12a1.287 1.287 0 0 0 1.816 1.816l3.06-2.688 3.56-3.129zM7.12 4.094a4.331 4.331 0 1 1 4.786 4.786l-3.974 3.493-3.06 2.689a2.787 2.787 0 0 1-3.933-3.933l2.676-3.045 3.505-3.99z"/>
     </svg>
   `;
 

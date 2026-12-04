@@ -44,7 +44,7 @@
 
 #sfl-toggle-btn.is-docked {
   position: relative;
-  top: 1px;
+  top: 0;
 }
 
 #sfl-toggle-btn.is-floating {
@@ -142,24 +142,17 @@ html.sfl-lyrics-open [data-testid="topbar"] {
   position: relative;
   z-index: 1;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 28px 14px;
-  background: rgba(0, 0, 0, 0.24);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 24px 10px;
+  background: transparent;
   user-select: none;
   transition: opacity 0.35s ease;
 }
 
-.sfl-header-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 #sfl-panel.is-idle .sfl-header {
-  opacity: 0.12;
+  opacity: 0;
 }
 
 #sfl-panel .sfl-header:hover {
@@ -172,37 +165,36 @@ html.sfl-lyrics-open [data-testid="topbar"] {
 }
 
 .sfl-track-title {
-  font-size: 20px;
-  font-weight: 800;
-  color: #ffffff;
-  line-height: 1.25;
+  font-size: 15px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.94);
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sfl-track-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  min-width: 0;
 }
 
 .sfl-track-artist {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 2px;
-}
-
-.sfl-header-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .sfl-header-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .sfl-icon-btn {
@@ -272,20 +264,18 @@ html.sfl-lyrics-open [data-testid="topbar"] {
 }
 
 .sfl-badge {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #e5e5e5;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .sfl-badge.is-synced {
-  background: rgba(29, 185, 84, 0.2);
-  color: #1ed760;
+  color: rgba(30, 215, 96, 0.85);
 }
 
 .sfl-badge.is-muted {
-  color: #9e9e9e;
+  color: rgba(255, 255, 255, 0.4);
 }
 
 .sfl-font-controls,
