@@ -41,6 +41,8 @@
   let toggleBtnEl = null;
   let rafId = null;
   let idleTimer = null;
+  let lastUrl = location.href;
+  const initStartedAt = Date.now();
 
   function formatSeconds(sec) {
     const s = Math.max(0, Math.floor(sec));
@@ -519,45 +521,56 @@
   }
 
   function seekSpotifyTo(targetSec) {
+    const rangeInput = document.querySelector('[data-testid="playback-progressbar"] input[type="range"]');
     const duration = state.track.durationSec || readTrackFromDom().durationSec;
     if (!duration || duration <= 0) return;
 
     const adjusted = Math.max(0, Math.min(duration - 0.2, targetSec - state.offsetSec));
     const ratio = Math.max(0, Math.min(1, adjusted / duration));
 
-    const bar =
+    const trackEl =
+      rangeInput ||
+      document.querySelector('[data-testid="playback-progressbar"] [data-testid="progress-bar"]') ||
       document.querySelector('[data-testid="playback-progressbar"] [data-testid="progress-bar-background"]') ||
       document.querySelector('[data-testid="playback-progressbar"]');
 
-    if (bar) {
-      const rect = bar.getBoundingClientRect();
-      if (rect.width > 0) {
-        const clientX = rect.left + ratio * rect.width;
-        const clientY = rect.top + rect.height / 2;
-        const evtOpts = {
-          bubbles: true,
-          cancelable: true,
-          clientX,
-          clientY,
-          view: window
-        };
-        bar.dispatchEvent(new PointerEvent("pointerdown", evtOpts));
-        bar.dispatchEvent(new MouseEvent("mousedown", evtOpts));
-        bar.dispatchEvent(new PointerEvent("pointerup", evtOpts));
-        bar.dispatchEvent(new MouseEvent("mouseup", evtOpts));
-        bar.dispatchEvent(new MouseEvent("click", evtOpts));
-      }
-    }
-
-    const rangeInput = document.querySelector('[data-testid="playback-progressbar"] input[type="range"]');
-    if (rangeInput) {
-      const maxVal = Number(rangeInput.max) || duration;
-      const nextVal = ratio * maxVal;
+    if (rangeInput && Number(rangeInput.max) > 0) {
+      const maxVal = Number(rangeInput.max);
+      const nextVal = Math.round(ratio * maxVal);
       const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       if (nativeSetter) {
         nativeSetter.call(rangeInput, String(nextVal));
         rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
         rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+
+    if (trackEl) {
+      const rect = trackEl.getBoundingClientRect();
+      if (rect.width > 0) {
+        const clientX = rect.left + ratio * rect.width;
+        const clientY = rect.top + rect.height / 2;
+        const downOpts = {
+          bubbles: true,
+          cancelable: true,
+          clientX,
+          clientY,
+          button: 0,
+          buttons: 1,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          view: window
+        };
+        const upOpts = {
+          ...downOpts,
+          buttons: 0
+        };
+        trackEl.dispatchEvent(new PointerEvent("pointerdown", downOpts));
+        trackEl.dispatchEvent(new MouseEvent("mousedown", downOpts));
+        trackEl.dispatchEvent(new PointerEvent("pointerup", upOpts));
+        trackEl.dispatchEvent(new MouseEvent("mouseup", upOpts));
+        trackEl.dispatchEvent(new MouseEvent("click", upOpts));
       }
     }
 
@@ -598,6 +611,9 @@
       applyMainHostState();
       return;
     }
+
+    // Aguarda a interface principal do Spotify carregar antes de usar fallback
+    if (Date.now() - initStartedAt < 8000) return;
 
     if (!panelEl.parentElement) {
       panelEl.classList.add("is-fallback");
@@ -877,6 +893,9 @@
       return;
     }
 
+    // Aguarda a barra do player carregar antes de recorrer ao botão flutuante
+    if (Date.now() - initStartedAt < 8000) return;
+
     // Fallback: botão circular discreto no canto inferior direito
     btn.classList.add("is-floating");
     document.body.appendChild(btn);
@@ -898,8 +917,18 @@
     await saveSettings({ panelOpen: open });
   }
 
+  function checkNavigation() {
+    if (location.href !== lastUrl) {
+      lastUrl = location.href;
+      if (state.panelOpen) {
+        setPanelOpen(false);
+      }
+    }
+  }
+
   async function syncStateWithDom() {
     if (!isContextValid()) return;
+    checkNavigation();
     ensureToggleButton();
     ensurePanelMounted();
 
@@ -1021,6 +1050,31 @@
       e.preventDefault();
       handleToggleShortcut();
     });
+
+    window.addEventListener("popstate", checkNavigation);
+
+    // Fecha a letra se o usuário clicar em algum álbum, artista, playlist ou navegação do Spotify
+    document.addEventListener(
+      "click",
+      (e) => {
+        if (!state.panelOpen) return;
+        const target = e.target;
+        if (!target || target.closest("#sfl-panel") || target.closest("#sfl-toggle-btn")) {
+          return;
+        }
+
+        const navTrigger = target.closest(
+          'a[href], [data-testid="home-button"], [data-testid="rootlist-item"], .Root__nav-bar [role="row"]'
+        );
+        if (navTrigger) {
+          setPanelOpen(false);
+          return;
+        }
+
+        setTimeout(checkNavigation, 60);
+      },
+      true
+    );
 
     // Observa mudanças no DOM do Spotify Web + fallback periódico leve
     const observer = new MutationObserver(() => {
