@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spotify Free Lyrics</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>Spotify Free Lyrics</h1>
+        <p class="subtitle">Free real-time synced lyrics</p>
+      </div>
+    </header>
+
+    <section class="card" id="status-card">
+      <div class="status-text" id="status-text">Checking active tab...</div>
+      <button type="button" class="primary-btn" id="toggle-panel-btn">Toggle Lyrics</button>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <div class="field-header">
+          <label for="font-size">Font size</label>
+          <span id="font-size-val">24px</span>
+        </div>
+        <input type="range" id="font-size" min="16" max="36" step="1" value="24" />
+      </div>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="auto-scroll" checked />
+        <span>Auto-scroll with music</span>
+      </label>
+
+      <div class="field">
+        <div class="field-header">
+          <label for="target-lang">Translation language</label>
+        </div>
+        <select id="target-lang" class="select-input">
+          <option value="pt">Português</option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+          <option value="it">Italiano</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh-CN">中文</option>
+          <option value="ru">Русский</option>
+        </select>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button type="button" class="secondary-btn" id="clear-cache-btn">Clear lyrics cache</button>
+      <span class="feedback" id="feedback"></span>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
