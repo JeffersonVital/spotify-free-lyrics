@@ -42,6 +42,8 @@
   let rafId = null;
   let idleTimer = null;
   let lastUrl = location.href;
+  let seekLockUntil = 0;
+  let lastObservedDomSec = 0;
   const initStartedAt = Date.now();
 
   function formatSeconds(sec) {
@@ -218,7 +220,7 @@
     if (!lines.length) return -1;
     let active = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].time <= currentTime) {
+      if (lines[i].time <= currentTime + 0.08) {
         active = i;
       } else {
         break;
@@ -522,31 +524,27 @@
 
   function seekSpotifyTo(targetSec) {
     const rangeInput = document.querySelector('[data-testid="playback-progressbar"] input[type="range"]');
-    const duration = state.track.durationSec || readTrackFromDom().durationSec;
-    if (!duration || duration <= 0) return;
+    const domDuration = state.track.durationSec || readTrackFromDom().durationSec;
+    const rangeMax = rangeInput ? Number(rangeInput.max) : 0;
+    const trueDuration =
+      domDuration && domDuration > 0
+        ? domDuration
+        : rangeMax > 1000
+          ? rangeMax / 1000
+          : rangeMax;
 
-    const adjusted = Math.max(0, Math.min(duration - 0.2, targetSec - state.offsetSec));
-    const ratio = Math.max(0, Math.min(1, adjusted / duration));
+    if (!trueDuration || trueDuration <= 0) return;
 
-    const trackEl =
-      rangeInput ||
-      document.querySelector('[data-testid="playback-progressbar"] [data-testid="progress-bar"]') ||
+    const adjusted = Math.max(0, Math.min(trueDuration - 0.2, targetSec - state.offsetSec + 0.1));
+    const ratio = Math.max(0, Math.min(1, adjusted / trueDuration));
+
+    const barEl =
       document.querySelector('[data-testid="playback-progressbar"] [data-testid="progress-bar-background"]') ||
+      document.querySelector('[data-testid="playback-progressbar"] [data-testid="progress-bar"]') ||
       document.querySelector('[data-testid="playback-progressbar"]');
 
-    if (rangeInput && Number(rangeInput.max) > 0) {
-      const maxVal = Number(rangeInput.max);
-      const nextVal = Math.round(ratio * maxVal);
-      const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      if (nativeSetter) {
-        nativeSetter.call(rangeInput, String(nextVal));
-        rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
-        rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
-
-    if (trackEl) {
-      const rect = trackEl.getBoundingClientRect();
+    if (barEl) {
+      const rect = barEl.getBoundingClientRect();
       if (rect.width > 0) {
         const clientX = rect.left + ratio * rect.width;
         const clientY = rect.top + rect.height / 2;
@@ -566,14 +564,15 @@
           ...downOpts,
           buttons: 0
         };
-        trackEl.dispatchEvent(new PointerEvent("pointerdown", downOpts));
-        trackEl.dispatchEvent(new MouseEvent("mousedown", downOpts));
-        trackEl.dispatchEvent(new PointerEvent("pointerup", upOpts));
-        trackEl.dispatchEvent(new MouseEvent("mouseup", upOpts));
-        trackEl.dispatchEvent(new MouseEvent("click", upOpts));
+        barEl.dispatchEvent(new PointerEvent("pointerdown", downOpts));
+        barEl.dispatchEvent(new MouseEvent("mousedown", downOpts));
+        barEl.dispatchEvent(new PointerEvent("pointerup", upOpts));
+        barEl.dispatchEvent(new MouseEvent("mouseup", upOpts));
+        barEl.dispatchEvent(new MouseEvent("click", upOpts));
       }
     }
 
+    seekLockUntil = performance.now() + 1000;
     state.playback.lastDomSec = adjusted;
     state.playback.lastDomTickAt = performance.now();
     state.manualScrollUntil = 0;
@@ -949,11 +948,16 @@
     }
 
     const playback = readPlaybackFromDom();
-    if (playback.domSec !== state.playback.lastDomSec) {
-      state.playback.lastDomSec = playback.domSec;
-      state.playback.lastDomTickAt = performance.now();
-    } else if (playback.isPlaying && !state.playback.isPlaying) {
-      state.playback.lastDomTickAt = performance.now();
+    if (performance.now() >= seekLockUntil) {
+      if (playback.domSec !== lastObservedDomSec) {
+        lastObservedDomSec = playback.domSec;
+        state.playback.lastDomSec = playback.domSec;
+        state.playback.lastDomTickAt = performance.now();
+      } else if (playback.isPlaying && !state.playback.isPlaying) {
+        state.playback.lastDomTickAt = performance.now();
+      }
+    } else {
+      lastObservedDomSec = playback.domSec;
     }
     state.playback.isPlaying = playback.isPlaying;
   }
