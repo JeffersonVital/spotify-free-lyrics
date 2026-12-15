@@ -98,6 +98,74 @@
     return entries;
   }
 
+  function upgradeSpotifyCoverUrl(url) {
+    if (!url) return "";
+    // Substitui miniaturas pequenas (4851=64px, 1e02=300px, 11e8=160px) pela versão 640x640 HD (b273)
+    return url.replace(/ab67616d0000(4851|1e02|11e8)/i, "ab67616d0000b273");
+  }
+
+  function parseLargestSrcset(imgEl) {
+    if (!imgEl || !imgEl.srcset) return "";
+    const parts = imgEl.srcset
+      .split(",")
+      .map((entry) => entry.trim().split(/\s+/))
+      .filter((p) => p[0]);
+    if (!parts.length) return "";
+    parts.sort((a, b) => {
+      const wa = parseInt(a[1] || "0", 10) || 0;
+      const wb = parseInt(b[1] || "0", 10) || 0;
+      return wb - wa;
+    });
+    return parts[0][0];
+  }
+
+  function readBestCoverUrl() {
+    const widgetImg =
+      document.querySelector('[data-testid="now-playing-widget"] img') ||
+      document.querySelector('[data-testid="cover-art-image"]');
+    const rawCoverUrl = widgetImg ? widgetImg.src : "";
+
+    // 1. MediaSession artwork (geralmente tem 512x512 ou 640x640 oficial)
+    if (
+      navigator.mediaSession &&
+      navigator.mediaSession.metadata &&
+      Array.isArray(navigator.mediaSession.metadata.artwork) &&
+      navigator.mediaSession.metadata.artwork.length > 0
+    ) {
+      const sorted = [...navigator.mediaSession.metadata.artwork].sort((a, b) => {
+        const sa = parseInt((a.sizes || "0").split("x")[0], 10) || 0;
+        const sb = parseInt((b.sizes || "0").split("x")[0], 10) || 0;
+        return sb - sa;
+      });
+      if (sorted[0] && sorted[0].src) {
+        return {
+          coverUrl: upgradeSpotifyCoverUrl(sorted[0].src),
+          rawCoverUrl: rawCoverUrl || sorted[0].src
+        };
+      }
+    }
+
+    // 2. Capa grande do painel direito (Now Playing View)
+    const npvImgs = document.querySelectorAll(
+      '.Root__right-sidebar img, [data-testid="NPV_Panel_OpenDiv"] img, aside img'
+    );
+    for (const img of npvImgs) {
+      if (img.src && /scdn\.co\/image\/|spotifycdn\.com/i.test(img.src) && (img.naturalWidth >= 250 || img.clientWidth >= 180)) {
+        return {
+          coverUrl: upgradeSpotifyCoverUrl(parseLargestSrcset(img) || img.src),
+          rawCoverUrl: rawCoverUrl || img.src
+        };
+      }
+    }
+
+    // 3. Fallback: srcset ou src da miniatura do player promovido para 640x640
+    const bestWidget = parseLargestSrcset(widgetImg) || rawCoverUrl;
+    return {
+      coverUrl: upgradeSpotifyCoverUrl(bestWidget),
+      rawCoverUrl
+    };
+  }
+
   function readTrackFromDom() {
     const titleEl =
       document.querySelector('[data-testid="context-item-info-title"] a') ||
@@ -130,12 +198,9 @@
     const durationEl = document.querySelector('[data-testid="playback-duration"]');
     const durationSec = durationEl ? parseTimeToSeconds(durationEl.textContent) : 0;
 
-    const coverEl =
-      document.querySelector('[data-testid="now-playing-widget"] img') ||
-      document.querySelector('[data-testid="cover-art-image"]');
-    const coverUrl = coverEl ? coverEl.src : "";
+    const { coverUrl, rawCoverUrl } = readBestCoverUrl();
 
-    return { title, artist, durationSec, coverUrl };
+    return { title, artist, durationSec, coverUrl, rawCoverUrl };
   }
 
   function readPlaybackFromDom() {
@@ -264,6 +329,46 @@
     scrollAnimId = requestAnimationFrame(step);
   }
 
+  const blurredBgCache = new Map();
+
+  function buildPreblurredBg(coverUrl) {
+    if (!coverUrl) return Promise.resolve({ url: "", preblurred: false });
+    if (blurredBgCache.has(coverUrl)) {
+      return Promise.resolve({ url: blurredBgCache.get(coverUrl), preblurred: true });
+    }
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const size = 96;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve({ url: coverUrl, preblurred: false });
+            return;
+          }
+          ctx.filter = "blur(10px) saturate(1.75) brightness(0.86)";
+          ctx.drawImage(img, -12, -12, size + 24, size + 24);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          if (blurredBgCache.size > 20) {
+            const firstKey = blurredBgCache.keys().next().value;
+            blurredBgCache.delete(firstKey);
+          }
+          blurredBgCache.set(coverUrl, dataUrl);
+          resolve({ url: dataUrl, preblurred: true });
+        } catch {
+          resolve({ url: coverUrl, preblurred: false });
+        }
+      };
+      img.onerror = () => resolve({ url: coverUrl, preblurred: false });
+      img.src = coverUrl;
+    });
+  }
+
   function updateAmbientBackground(coverUrl) {
     if (!panelEl) return;
     const layers = panelEl.querySelectorAll(".sfl-bg-layer");
@@ -275,15 +380,23 @@
     }
     lastBgCoverUrl = nextUrl;
 
-    const nextSlot = activeBgSlot === 0 ? 1 : 0;
-    const nextLayer = layers[nextSlot];
-    const prevLayer = layers[activeBgSlot];
+    buildPreblurredBg(nextUrl).then(({ url, preblurred }) => {
+      if (!panelEl || lastBgCoverUrl !== nextUrl) return;
+      const nextSlot = activeBgSlot === 0 ? 1 : 0;
+      const nextLayer = layers[nextSlot];
+      const prevLayer = layers[activeBgSlot];
 
-    nextLayer.style.setProperty("--sfl-bg-img", nextUrl ? `url("${nextUrl}")` : "none");
-    nextLayer.classList.add("is-active");
-    prevLayer.classList.remove("is-active");
-    activeBgSlot = nextSlot;
+      nextLayer.classList.toggle("is-preblurred", preblurred);
+      nextLayer.style.setProperty("--sfl-bg-img", url ? `url("${url}")` : "none");
+      nextLayer.classList.add("is-active");
+      prevLayer.classList.remove("is-active");
+      activeBgSlot = nextSlot;
+    });
   }
+
+  let lastActiveLineEl = null;
+  let lastLineProgressPct = -1;
+  let lastProgressTickAt = 0;
 
   function updateActiveLineUI(forceScroll = false) {
     if (!panelEl || !state.panelOpen || !state.lyrics.isSynced) return;
@@ -294,12 +407,11 @@
     const newIndex = findActiveLineIndex(state.lyrics.syncedLines, currentTime);
 
     if (newIndex !== state.activeLineIndex || forceScroll) {
-      const prevEl = bodyEl.querySelector(".sfl-line.is-active");
-      if (prevEl) {
-        prevEl.classList.remove("is-active");
-        prevEl.style.removeProperty("--line-progress");
-        if (prevEl.classList.contains("is-instrumental")) {
-          prevEl.querySelectorAll(".sfl-dots span").forEach((dot) => {
+      if (lastActiveLineEl && bodyEl.contains(lastActiveLineEl)) {
+        lastActiveLineEl.classList.remove("is-active");
+        lastActiveLineEl.style.removeProperty("--line-progress");
+        if (lastActiveLineEl.classList.contains("is-instrumental")) {
+          lastActiveLineEl.querySelectorAll(".sfl-dots span").forEach((dot) => {
             dot.style.opacity = "";
             dot.style.transform = "";
           });
@@ -314,6 +426,8 @@
       });
 
       state.activeLineIndex = newIndex;
+      lastActiveLineEl = newIndex >= 0 ? allLines[newIndex] || null : null;
+      lastLineProgressPct = -1;
 
       const isManualScrolling = Date.now() < state.manualScrollUntil;
       if (state.autoScroll && (!isManualScrolling || forceScroll) && newIndex >= 0 && allLines[newIndex]) {
@@ -323,8 +437,9 @@
       }
     }
 
-    // Progresso real em 60fps na linha ativa (bolinhas instrumentais ou brilho progressivo no verso)
-    if (newIndex >= 0 && state.lyrics.syncedLines[newIndex]) {
+    // Progresso na linha ativa (bolinhas instrumentais ou brilho progressivo no verso)
+    if (newIndex >= 0 && state.lyrics.syncedLines[newIndex] && lastActiveLineEl) {
+      const nowMs = performance.now();
       const activeLine = state.lyrics.syncedLines[newIndex];
       const lineStart = activeLine.time;
       const nextLine = state.lyrics.syncedLines[newIndex + 1];
@@ -333,20 +448,19 @@
       const progress = Math.max(0, Math.min(1, (currentTime - lineStart) / span));
 
       if (activeLine.text === "♪") {
-        const activeEl = bodyEl.querySelector(".sfl-line.is-active.is-instrumental");
-        if (activeEl) {
-          const dots = activeEl.querySelectorAll(".sfl-dots span");
-          dots.forEach((dot, i) => {
-            const segStart = i / 3;
-            const segFill = Math.max(0, Math.min(1, (progress - segStart) * 3));
-            dot.style.opacity = String((0.24 + segFill * 0.76).toFixed(3));
-            dot.style.transform = `scale(${(0.82 + segFill * 0.44).toFixed(3)})`;
-          });
-        }
-      } else {
-        const activeEl = bodyEl.querySelector(".sfl-line.is-active");
-        if (activeEl) {
-          activeEl.style.setProperty("--line-progress", `${(progress * 100).toFixed(2)}%`);
+        const dots = lastActiveLineEl.querySelectorAll(".sfl-dots span");
+        dots.forEach((dot, i) => {
+          const segStart = i / 3;
+          const segFill = Math.max(0, Math.min(1, (progress - segStart) * 3));
+          dot.style.opacity = String((0.24 + segFill * 0.76).toFixed(3));
+          dot.style.transform = `scale(${(0.82 + segFill * 0.44).toFixed(3)})`;
+        });
+      } else if (nowMs - lastProgressTickAt >= 45) {
+        const pct = Math.round(progress * 200) / 2;
+        if (pct !== lastLineProgressPct) {
+          lastLineProgressPct = pct;
+          lastProgressTickAt = nowMs;
+          lastActiveLineEl.style.setProperty("--line-progress", `${pct}%`);
         }
       }
     }
@@ -366,12 +480,13 @@
     const badgeEl = panelEl.querySelector(".sfl-badge");
     const bodyEl = panelEl.querySelector(".sfl-body");
     const offsetValueEl = panelEl.querySelector(".sfl-offset-value");
+    const fontValueEl = panelEl.querySelector(".sfl-font-value");
     const fontMinusEl = panelEl.querySelector(".sfl-font-minus");
     const fontPlusEl = panelEl.querySelector(".sfl-font-plus");
-    const syncBarEl = panelEl.querySelector(".sfl-sync-controls");
+    const syncRowEl = panelEl.querySelector(".sfl-sync-row");
     const translateBtn = panelEl.querySelector(".sfl-translate-btn");
     const copyBtn = panelEl.querySelector(".sfl-copy-btn");
-    const actionControlsEl = panelEl.querySelector(".sfl-action-controls");
+    const copyDividerEl = panelEl.querySelector(".sfl-pop-divider-copy");
 
     updateAmbientBackground(state.track.coverUrl);
 
@@ -400,6 +515,10 @@
       offsetValueEl.title = isModified ? "Click to reset offset to 0.0s" : "Sync offset (0.0s)";
     }
 
+    if (fontValueEl) {
+      fontValueEl.textContent = `${state.fontSize}`;
+    }
+
     if (fontMinusEl) {
       fontMinusEl.disabled = state.fontSize <= 14;
       fontMinusEl.title = `Decrease font size (${state.fontSize}px)`;
@@ -410,26 +529,31 @@
       fontPlusEl.title = `Increase font size (${state.fontSize}px)`;
     }
 
-    if (syncBarEl) {
-      syncBarEl.hidden = !state.lyrics.isSynced;
+    if (syncRowEl) {
+      syncRowEl.hidden = !state.lyrics.isSynced;
     }
 
     const hasLyrics =
       (state.lyrics.isSynced && state.lyrics.syncedLines.length > 0) ||
       Boolean(state.lyrics.plainText);
 
-    if (actionControlsEl) {
-      actionControlsEl.hidden = !hasLyrics;
-    }
-
     if (translateBtn) {
       translateBtn.hidden = !hasLyrics;
       translateBtn.classList.toggle("is-active", state.translation.enabled);
-      translateBtn.textContent = state.translation.loading ? "..." : "Translate";
+      translateBtn.classList.toggle("is-loading", state.translation.loading);
+      translateBtn.title = state.translation.loading
+        ? "Translating..."
+        : state.translation.enabled
+          ? "Hide translation"
+          : "Translate lyrics";
     }
 
     if (copyBtn) {
       copyBtn.hidden = !hasLyrics;
+    }
+
+    if (copyDividerEl) {
+      copyDividerEl.hidden = !hasLyrics;
     }
 
     if (state.lyrics.loading) {
@@ -617,6 +741,24 @@
     renderLyricsBody();
   }
 
+  function setNativeRangeValue(rangeInput, ratio) {
+    if (!rangeInput) return false;
+    const min = Number(rangeInput.min) || 0;
+    const max = Number(rangeInput.max);
+    if (!Number.isFinite(max) || max <= min) return false;
+
+    const target = min + ratio * (max - min);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (setter) {
+      setter.call(rangeInput, String(target));
+    } else {
+      rangeInput.value = String(target);
+    }
+    rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
   function seekSpotifyTo(targetSec, isRawTime = false) {
     const rangeInput = document.querySelector('[data-testid="playback-progressbar"] input[type="range"]');
     const domDuration = state.track.durationSec || readTrackFromDom().durationSec;
@@ -665,7 +807,11 @@
         barEl.dispatchEvent(new PointerEvent("pointerup", upOpts));
         barEl.dispatchEvent(new MouseEvent("mouseup", upOpts));
         barEl.dispatchEvent(new MouseEvent("click", upOpts));
+      } else {
+        setNativeRangeValue(rangeInput, ratio);
       }
+    } else {
+      setNativeRangeValue(rangeInput, ratio);
     }
 
     seekLockUntil = performance.now() + 1000;
@@ -722,13 +868,32 @@
     }
   }
 
+  function isPopoverOpen() {
+    if (!panelEl) return false;
+    const pop = panelEl.querySelector(".sfl-popover");
+    return Boolean(pop && !pop.hidden);
+  }
+
+  function setPopoverOpen(open) {
+    if (!panelEl) return;
+    const pop = panelEl.querySelector(".sfl-popover");
+    const menuBtn = panelEl.querySelector(".sfl-menu-btn");
+    if (!pop) return;
+    pop.hidden = !open;
+    if (menuBtn) {
+      menuBtn.classList.toggle("is-active", open);
+      menuBtn.setAttribute("aria-expanded", String(open));
+    }
+    resetIdleTimer();
+  }
+
   function resetIdleTimer() {
     if (!panelEl) return;
     panelEl.classList.remove("is-idle");
     if (idleTimer) clearTimeout(idleTimer);
     if (!state.panelOpen) return;
     idleTimer = setTimeout(() => {
-      if (panelEl && state.panelOpen) {
+      if (panelEl && state.panelOpen && !isPopoverOpen()) {
         panelEl.classList.add("is-idle");
       }
     }, 3000);
@@ -800,6 +965,22 @@
   const CLOSE_SVG = `
     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
       <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" />
+    </svg>
+  `;
+
+  const TRANSLATE_SVG = `
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2.2 4h6.4M5.4 2.4V4M7.2 4c-.5 2.4-2.1 4.4-4.5 5.6M3.8 6c.9 1.3 2.1 2.4 3.6 3.2" />
+      <path d="M8.8 13.4 11.4 7l2.6 6.4M9.6 11.4h3.6" />
+    </svg>
+  `;
+
+  const SLIDERS_SVG = `
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" aria-hidden="true">
+      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+      <circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="8" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="6.5" cy="11.5" r="1.4" fill="currentColor" stroke="none" />
     </svg>
   `;
 
@@ -876,6 +1057,14 @@
   let lastFsPlaying = null;
   let lastFsLiked = null;
   let lastFsMuted = null;
+  let lastFsTitle = "";
+  let lastFsArtist = "";
+  let lastFsCur = "";
+  let lastFsDur = "";
+  let lastFsRatio = -1;
+  let lastFsVolRatio = -1;
+  let isDraggingProgress = false;
+  let isDraggingVolume = false;
 
   function findSpotifyLikeButton() {
     return (
@@ -895,6 +1084,9 @@
 
   function setSpotifyVolume(ratio) {
     const clamped = Math.max(0, Math.min(1, ratio));
+    const rangeInput = document.querySelector('[data-testid="volume-bar"] input[type="range"]');
+    setNativeRangeValue(rangeInput, clamped);
+
     const barEl =
       document.querySelector('[data-testid="volume-bar"] [data-testid="progress-bar-background"]') ||
       document.querySelector('[data-testid="volume-bar"] [data-testid="progress-bar"]') ||
@@ -935,10 +1127,12 @@
     const fsLike = panelEl.querySelector(".sfl-fs-like-btn");
     const fsPlay = panelEl.querySelector(".sfl-fs-play");
     const fsFill = panelEl.querySelector(".sfl-fs-progress-fill");
+    const fsThumb = panelEl.querySelector(".sfl-fs-progress-thumb");
     const fsCur = panelEl.querySelector(".sfl-fs-time-cur");
     const fsDur = panelEl.querySelector(".sfl-fs-time-dur");
     const fsMute = panelEl.querySelector(".sfl-fs-mute");
     const fsVolFill = panelEl.querySelector(".sfl-fs-vol-fill");
+    const fsVolThumb = panelEl.querySelector(".sfl-fs-vol-thumb");
 
     if (fsCover) {
       if (state.track.coverUrl) {
@@ -950,8 +1144,16 @@
       fsCover.classList.toggle("is-paused", !state.playback.isPlaying);
     }
 
-    if (fsTitle) fsTitle.textContent = state.track.title || "No track playing";
-    if (fsArtist) fsArtist.textContent = state.track.artist || "";
+    const nextTitle = state.track.title || "No track playing";
+    const nextArtist = state.track.artist || "";
+    if (fsTitle && nextTitle !== lastFsTitle) {
+      lastFsTitle = nextTitle;
+      fsTitle.textContent = nextTitle;
+    }
+    if (fsArtist && nextArtist !== lastFsArtist) {
+      lastFsArtist = nextArtist;
+      fsArtist.textContent = nextArtist;
+    }
 
     if (fsLike) {
       const spotifyLike = findSpotifyLikeButton();
@@ -981,17 +1183,37 @@
     const rawTime = Math.max(0, Math.min(duration || 99999, getRawPlaybackTime()));
     const ratio = duration > 0 ? Math.max(0, Math.min(1, rawTime / duration)) : 0;
 
-    if (fsFill) fsFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    if (fsCur) fsCur.textContent = formatSeconds(rawTime);
-    if (fsDur) fsDur.textContent = formatSeconds(duration);
+    if (!isDraggingProgress) {
+      if (Math.abs(ratio - lastFsRatio) >= 0.0008) {
+        lastFsRatio = ratio;
+        if (fsFill) fsFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        if (fsThumb) fsThumb.style.left = `${(ratio * 100).toFixed(2)}%`;
+      }
+      const curText = formatSeconds(rawTime);
+      if (fsCur && curText !== lastFsCur) {
+        lastFsCur = curText;
+        fsCur.textContent = curText;
+      }
+    }
+    const durText = formatSeconds(duration);
+    if (fsDur && durText !== lastFsDur) {
+      lastFsDur = durText;
+      fsDur.textContent = durText;
+    }
 
-    const vol = readVolumeFromDom();
-    if (fsVolFill) fsVolFill.style.width = `${(vol.ratio * 100).toFixed(1)}%`;
-    if (fsMute && lastFsMuted !== vol.muted) {
-      lastFsMuted = vol.muted;
-      fsMute.innerHTML = vol.muted ? VOL_MUTE_SVG : VOL_LOW_SVG;
-      fsMute.title = vol.muted ? "Unmute (M)" : "Mute (M)";
-      fsMute.setAttribute("aria-label", vol.muted ? "Unmute" : "Mute");
+    if (!isDraggingVolume) {
+      const vol = readVolumeFromDom();
+      if (Math.abs(vol.ratio - lastFsVolRatio) >= 0.002) {
+        lastFsVolRatio = vol.ratio;
+        if (fsVolFill) fsVolFill.style.transform = `scaleX(${vol.ratio.toFixed(4)})`;
+        if (fsVolThumb) fsVolThumb.style.left = `${(vol.ratio * 100).toFixed(2)}%`;
+      }
+      if (fsMute && lastFsMuted !== vol.muted) {
+        lastFsMuted = vol.muted;
+        fsMute.innerHTML = vol.muted ? VOL_MUTE_SVG : VOL_LOW_SVG;
+        fsMute.title = vol.muted ? "Unmute (M)" : "Mute (M)";
+        fsMute.setAttribute("aria-label", vol.muted ? "Unmute" : "Mute");
+      }
     }
   }
 
@@ -1014,6 +1236,75 @@
     btn.title = active ? "Exit fullscreen (Esc)" : "Fullscreen (F)";
     btn.setAttribute("aria-label", active ? "Exit fullscreen" : "Fullscreen");
     btn.classList.toggle("is-active", active);
+  }
+
+  let savedSidebarState = null;
+
+  function snapshotSpotifySidebars() {
+    const entries = [];
+    const root = document.querySelector("#main") || document.body;
+    const candidates = [document.documentElement, ...root.querySelectorAll("[style]")];
+
+    for (const el of candidates) {
+      if (!el || (panelEl && (el === panelEl || panelEl.contains(el)))) continue;
+      const css = el.style.cssText || "";
+      if (/sidebar|panel-width|nav-bar|grid-template|width\s*:/i.test(css)) {
+        entries.push({ el, cssText: css });
+      }
+    }
+
+    const storageSnapshot = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && /sidebar|panel.*width|right.*panel|layout/i.test(key)) {
+          storageSnapshot[key] = localStorage.getItem(key);
+        }
+      }
+    } catch {
+      // ignora erro de acesso ao localStorage
+    }
+
+    savedSidebarState = { entries, storageSnapshot };
+  }
+
+  function restoreSpotifySidebars() {
+    if (!savedSidebarState) return;
+    const { entries, storageSnapshot } = savedSidebarState;
+
+    const apply = () => {
+      try {
+        Object.entries(storageSnapshot).forEach(([k, v]) => {
+          if (v !== null) localStorage.setItem(k, v);
+        });
+      } catch {
+        // ignora
+      }
+      entries.forEach(({ el, cssText }) => {
+        if (!el || !document.contains(el)) return;
+        if (el.style.cssText !== cssText) {
+          el.style.cssText = cssText;
+        }
+      });
+    };
+
+    apply();
+    const topContainer = document.querySelector(".Root__top-container") || document.querySelector("#main");
+    let guardObserver = null;
+    if (topContainer) {
+      guardObserver = new MutationObserver(() => {
+        apply();
+      });
+      guardObserver.observe(topContainer, { attributes: true, subtree: true, attributeFilter: ["style"] });
+    }
+
+    setTimeout(apply, 100);
+    setTimeout(apply, 300);
+    setTimeout(() => {
+      apply();
+      if (guardObserver) guardObserver.disconnect();
+      savedSidebarState = null;
+    }, 850);
   }
 
   async function toggleFullscreen() {
@@ -1039,10 +1330,12 @@
 
     if (typeof panelEl.requestFullscreen === "function") {
       try {
+        snapshotSpotifySidebars();
         await panelEl.requestFullscreen();
         updateFullscreenButton();
         return;
       } catch {
+        savedSidebarState = null;
         // Fallback para fullscreen dentro da janela se o navegador bloquear
       }
     }
@@ -1068,15 +1361,16 @@
 
     try {
       await navigator.clipboard.writeText(text);
-      const prevTitle = btn.title;
-      btn.innerHTML = CHECK_SVG;
+      const iconEl = btn.querySelector(".sfl-copy-icon");
+      const labelEl = btn.querySelector(".sfl-copy-label");
+      if (iconEl) iconEl.innerHTML = CHECK_SVG;
+      if (labelEl) labelEl.textContent = "Copied!";
       btn.classList.add("is-copied");
-      btn.title = "Copied!";
       setTimeout(() => {
-        btn.innerHTML = COPY_SVG;
+        if (iconEl) iconEl.innerHTML = COPY_SVG;
+        if (labelEl) labelEl.textContent = "Copy Lyrics";
         btn.classList.remove("is-copied");
-        btn.title = prevTitle;
-      }, 1600);
+      }, 1500);
     } catch {
       // clipboard bloqueado
     }
@@ -1105,23 +1399,33 @@
           </div>
         </div>
         <div class="sfl-header-tools">
-          <div class="sfl-action-controls" hidden>
-            <button type="button" class="sfl-mini-btn sfl-translate-btn" title="Translate lyrics" hidden>Translate</button>
-            <span class="sfl-divider" aria-hidden="true"></span>
-            <button type="button" class="sfl-icon-btn sfl-copy-btn" title="Copy lyrics" aria-label="Copy lyrics" hidden>${COPY_SVG}</button>
-          </div>
-          <div class="sfl-font-controls">
-            <button type="button" class="sfl-mini-btn sfl-font-minus" title="Decrease font size">A-</button>
-            <span class="sfl-divider" aria-hidden="true"></span>
-            <button type="button" class="sfl-mini-btn sfl-font-plus" title="Increase font size">A+</button>
-          </div>
-          <div class="sfl-sync-controls" hidden>
-            <button type="button" class="sfl-mini-btn sfl-offset-minus" title="Delay lyrics 0.5s">-0.5s</button>
-            <button type="button" class="sfl-offset-value" title="Sync offset (0.0s)">0.0s</button>
-            <button type="button" class="sfl-mini-btn sfl-offset-plus" title="Advance lyrics 0.5s">+0.5s</button>
-          </div>
+          <button type="button" class="sfl-icon-btn sfl-translate-btn" title="Translate lyrics" aria-label="Translate lyrics" hidden>${TRANSLATE_SVG}</button>
+          <button type="button" class="sfl-icon-btn sfl-menu-btn" title="Lyrics options" aria-label="Lyrics options" aria-expanded="false">${SLIDERS_SVG}</button>
           <button type="button" class="sfl-icon-btn sfl-fullscreen-btn" title="Fullscreen (F)" aria-label="Fullscreen">${FULLSCREEN_ENTER_SVG}</button>
           <button type="button" class="sfl-icon-btn sfl-close-btn" title="Close lyrics (L)" aria-label="Close lyrics">${CLOSE_SVG}</button>
+          <div class="sfl-popover" role="menu" hidden>
+            <div class="sfl-pop-row">
+              <span class="sfl-pop-label">Text Size</span>
+              <div class="sfl-seg">
+                <button type="button" class="sfl-seg-btn sfl-font-minus" title="Decrease font size">A-</button>
+                <span class="sfl-seg-val sfl-font-value">24</span>
+                <button type="button" class="sfl-seg-btn sfl-font-plus" title="Increase font size">A+</button>
+              </div>
+            </div>
+            <div class="sfl-pop-row sfl-sync-row" hidden>
+              <span class="sfl-pop-label">Sync</span>
+              <div class="sfl-seg">
+                <button type="button" class="sfl-seg-btn sfl-offset-minus" title="Delay lyrics 0.5s">-0.5</button>
+                <button type="button" class="sfl-seg-val sfl-offset-value" title="Sync offset (0.0s)">0.0s</button>
+                <button type="button" class="sfl-seg-btn sfl-offset-plus" title="Advance lyrics 0.5s">+0.5</button>
+              </div>
+            </div>
+            <div class="sfl-pop-divider sfl-pop-divider-copy" hidden></div>
+            <button type="button" class="sfl-pop-action sfl-copy-btn" hidden>
+              <span class="sfl-copy-icon">${COPY_SVG}</span>
+              <span class="sfl-copy-label">Copy Lyrics</span>
+            </button>
+          </div>
         </div>
       </header>
       <div class="sfl-stage">
@@ -1138,9 +1442,11 @@
           </div>
           <div class="sfl-fs-player">
             <div class="sfl-fs-progress" role="slider" aria-label="Seek">
+              <div class="sfl-fs-tooltip" hidden>00:00</div>
               <div class="sfl-fs-progress-track">
                 <div class="sfl-fs-progress-fill"></div>
               </div>
+              <div class="sfl-fs-thumb sfl-fs-progress-thumb"></div>
             </div>
             <div class="sfl-fs-times">
               <span class="sfl-fs-time-cur">00:00</span>
@@ -1157,6 +1463,7 @@
                 <div class="sfl-fs-vol-track">
                   <div class="sfl-fs-vol-fill"></div>
                 </div>
+                <div class="sfl-fs-thumb sfl-fs-vol-thumb"></div>
               </div>
               <span class="sfl-fs-vol-icon" aria-hidden="true">${VOL_HIGH_SVG}</span>
             </div>
@@ -1180,11 +1487,29 @@
     ensurePanelMounted();
     renderLyricsBody();
 
+    el.querySelector(".sfl-menu-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      setPopoverOpen(!isPopoverOpen());
+    });
+
+    el.addEventListener("click", (e) => {
+      if (isPopoverOpen() && !e.target.closest(".sfl-popover") && !e.target.closest(".sfl-menu-btn")) {
+        setPopoverOpen(false);
+      }
+    });
+
     el.querySelector(".sfl-fullscreen-btn").addEventListener("click", () => {
+      setPopoverOpen(false);
       toggleFullscreen();
     });
 
-    el.querySelector(".sfl-fs-cover").addEventListener("click", () => {
+    const fsCoverEl = el.querySelector(".sfl-fs-cover");
+    fsCoverEl.addEventListener("error", () => {
+      if (state.track.rawCoverUrl && fsCoverEl.src !== state.track.rawCoverUrl) {
+        fsCoverEl.src = state.track.rawCoverUrl;
+      }
+    });
+    fsCoverEl.addEventListener("click", () => {
       resetIdleTimer();
       clickSpotifyControl('[data-testid="control-button-playpause"]');
     });
@@ -1210,15 +1535,60 @@
       }, 100);
     });
 
-    el.querySelector(".sfl-fs-vol-bar").addEventListener("click", (e) => {
+    const volBarEl = el.querySelector(".sfl-fs-vol-bar");
+    const volFillEl = el.querySelector(".sfl-fs-vol-fill");
+    const volThumbEl = el.querySelector(".sfl-fs-vol-thumb");
+    let lastVolSentAt = 0;
+
+    const getRatioFromPointer = (targetEl, clientX) => {
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width <= 0) return 0;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    };
+
+    const updateVolumePreview = (ratio) => {
+      if (volFillEl) volFillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (volThumbEl) volThumbEl.style.left = `${(ratio * 100).toFixed(2)}%`;
+    };
+
+    volBarEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      isDraggingVolume = true;
+      volBarEl.classList.add("is-dragging");
       resetIdleTimer();
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      volBarEl.setPointerCapture(e.pointerId);
+      const ratio = getRatioFromPointer(volBarEl, e.clientX);
+      updateVolumePreview(ratio);
       setSpotifyVolume(ratio);
-      const fill = el.querySelector(".sfl-fs-vol-fill");
-      if (fill) fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+      lastVolSentAt = performance.now();
+      e.preventDefault();
     });
+
+    volBarEl.addEventListener("pointermove", (e) => {
+      if (!isDraggingVolume) return;
+      resetIdleTimer();
+      const ratio = getRatioFromPointer(volBarEl, e.clientX);
+      updateVolumePreview(ratio);
+      const now = performance.now();
+      if (now - lastVolSentAt >= 35) {
+        lastVolSentAt = now;
+        setSpotifyVolume(ratio);
+      }
+    });
+
+    const endVolumeDrag = (e) => {
+      if (!isDraggingVolume) return;
+      isDraggingVolume = false;
+      volBarEl.classList.remove("is-dragging");
+      if (volBarEl.hasPointerCapture(e.pointerId)) {
+        volBarEl.releasePointerCapture(e.pointerId);
+      }
+      const ratio = getRatioFromPointer(volBarEl, e.clientX);
+      updateVolumePreview(ratio);
+      setSpotifyVolume(ratio);
+    };
+    volBarEl.addEventListener("pointerup", endVolumeDrag);
+    volBarEl.addEventListener("pointercancel", endVolumeDrag);
 
     el.querySelector(".sfl-fs-prev").addEventListener("click", () => {
       resetIdleTimer();
@@ -1235,15 +1605,71 @@
       clickSpotifyControl('[data-testid="control-button-skip-forward"]');
     });
 
-    el.querySelector(".sfl-fs-progress").addEventListener("click", (e) => {
-      resetIdleTimer();
+    const fsProgressEl = el.querySelector(".sfl-fs-progress");
+    const fsFillEl = el.querySelector(".sfl-fs-progress-fill");
+    const fsThumbEl = el.querySelector(".sfl-fs-progress-thumb");
+    const fsTooltipEl = el.querySelector(".sfl-fs-tooltip");
+    const fsCurEl = el.querySelector(".sfl-fs-time-cur");
+
+    const updateProgressPreview = (ratio, duration) => {
+      if (fsFillEl) fsFillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (fsThumbEl) fsThumbEl.style.left = `${(ratio * 100).toFixed(2)}%`;
+      if (fsCurEl) fsCurEl.textContent = formatSeconds(ratio * duration);
+    };
+
+    const updateProgressTooltip = (ratio, duration) => {
+      if (!fsTooltipEl) return;
+      fsTooltipEl.textContent = formatSeconds(ratio * duration);
+      fsTooltipEl.style.left = `${(ratio * 100).toFixed(2)}%`;
+      fsTooltipEl.hidden = false;
+    };
+
+    fsProgressEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       const duration = state.track.durationSec || readTrackFromDom().durationSec;
       if (!duration || duration <= 0) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      seekSpotifyTo(ratio * duration, true);
+      isDraggingProgress = true;
+      fsProgressEl.classList.add("is-dragging");
+      resetIdleTimer();
+      fsProgressEl.setPointerCapture(e.pointerId);
+      const ratio = getRatioFromPointer(fsProgressEl, e.clientX);
+      updateProgressPreview(ratio, duration);
+      updateProgressTooltip(ratio, duration);
+      e.preventDefault();
     });
+
+    fsProgressEl.addEventListener("pointermove", (e) => {
+      const duration = state.track.durationSec || readTrackFromDom().durationSec;
+      if (!duration || duration <= 0) return;
+      const ratio = getRatioFromPointer(fsProgressEl, e.clientX);
+      updateProgressTooltip(ratio, duration);
+      if (!isDraggingProgress) return;
+      resetIdleTimer();
+      updateProgressPreview(ratio, duration);
+    });
+
+    fsProgressEl.addEventListener("pointerleave", () => {
+      if (!isDraggingProgress && fsTooltipEl) {
+        fsTooltipEl.hidden = true;
+      }
+    });
+
+    const endProgressDrag = (e) => {
+      if (!isDraggingProgress) return;
+      isDraggingProgress = false;
+      fsProgressEl.classList.remove("is-dragging");
+      if (fsTooltipEl) fsTooltipEl.hidden = true;
+      if (fsProgressEl.hasPointerCapture(e.pointerId)) {
+        fsProgressEl.releasePointerCapture(e.pointerId);
+      }
+      const duration = state.track.durationSec || readTrackFromDom().durationSec;
+      if (!duration || duration <= 0) return;
+      const ratio = getRatioFromPointer(fsProgressEl, e.clientX);
+      updateProgressPreview(ratio, duration);
+      seekSpotifyTo(ratio * duration, true);
+    };
+    fsProgressEl.addEventListener("pointerup", endProgressDrag);
+    fsProgressEl.addEventListener("pointercancel", endProgressDrag);
 
     el.querySelector(".sfl-close-btn").addEventListener("click", () => {
       setPanelOpen(false);
@@ -1407,6 +1833,7 @@
     state.panelOpen = open;
     if (!panelEl) createPanel();
     if (!open) {
+      setPopoverOpen(false);
       if (document.fullscreenElement === panelEl) {
         document.exitFullscreen().catch(() => {});
       }
@@ -1451,8 +1878,21 @@
       state.translation.plainText = "";
       state.offsetSec = await loadTrackOffset(trackKey);
       await requestLyrics();
-    } else if (track.durationSec && !state.track.durationSec) {
-      state.track.durationSec = track.durationSec;
+    } else {
+      if (track.durationSec && !state.track.durationSec) {
+        state.track.durationSec = track.durationSec;
+      }
+      if (track.coverUrl && track.coverUrl !== state.track.coverUrl) {
+        state.track.coverUrl = track.coverUrl;
+        state.track.rawCoverUrl = track.rawCoverUrl || state.track.rawCoverUrl;
+        updateAmbientBackground(track.coverUrl);
+        updateFullscreenPlayerUI();
+        const thumb = panelEl && panelEl.querySelector(".sfl-track-cover");
+        if (thumb) {
+          thumb.src = track.coverUrl;
+          thumb.hidden = false;
+        }
+      }
     }
 
     const playback = readPlaybackFromDom();
@@ -1468,15 +1908,23 @@
       lastObservedDomSec = playback.domSec;
     }
     state.playback.isPlaying = playback.isPlaying;
+    if (panelEl) {
+      panelEl.classList.toggle("is-paused", !playback.isPlaying);
+    }
   }
 
   function startSyncLoop() {
     if (rafId) cancelAnimationFrame(rafId);
+    let lastIdleTick = 0;
 
-    const tick = () => {
+    const tick = (now) => {
       if (state.panelOpen) {
-        updateActiveLineUI(false);
-        updateFullscreenPlayerUI();
+        const isActive = state.playback.isPlaying || isDraggingProgress || isDraggingVolume;
+        if (isActive || now - lastIdleTick >= 250) {
+          lastIdleTick = now;
+          updateActiveLineUI(false);
+          updateFullscreenPlayerUI();
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -1549,6 +1997,9 @@
 
     document.addEventListener("fullscreenchange", () => {
       updateFullscreenButton();
+      if (!isPanelFullscreen()) {
+        restoreSpotifySidebars();
+      }
       if (state.panelOpen) {
         resetIdleTimer();
         lastFsPlaying = null;
@@ -1584,10 +2035,16 @@
         return;
       }
 
-      if (e.key === "Escape" && panelEl && panelEl.classList.contains("is-fullscreen")) {
-        panelEl.classList.remove("is-fullscreen");
-        updateFullscreenButton();
-        return;
+      if (e.key === "Escape") {
+        if (isPopoverOpen()) {
+          setPopoverOpen(false);
+          return;
+        }
+        if (panelEl && panelEl.classList.contains("is-fullscreen")) {
+          panelEl.classList.remove("is-fullscreen");
+          updateFullscreenButton();
+          return;
+        }
       }
 
       if (!state.panelOpen || !isPanelFullscreen()) return;

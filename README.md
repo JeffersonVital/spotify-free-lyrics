@@ -8,23 +8,23 @@ A lightweight, 100% free Chrome/Edge/Brave (Manifest V3) browser extension that 
 
 ## Screenshots
 
-| Synced Lyrics View | Extension Popup |
-| :---: | :---: |
-| ![Synced Lyrics View](screenshots/lyrics-view.png) | ![Extension Popup](screenshots/popup.png) |
+| Synced Lyrics View | Fullscreen Split View | Extension Popup |
+| :---: | :---: | :---: |
+| ![Synced Lyrics View](screenshots/lyrics-view.png) | ![Fullscreen Split View](screenshots/fullscreen.png) | ![Extension Popup](screenshots/popup.png) |
 
 ## Features
 
 - **Apple Music–Inspired Lyrics UI:** Centered typography, optical depth-of-field blur on inactive lines (clears automatically on hover), subtle progressive sheen on the active verse, and smooth 60 FPS animations.
-- **Living Ambient Background:** Dual-layer counter-rotating blurred album art with smooth crossfade between tracks.
-- **Fullscreen Split View (`F`):** Immersive full-screen mode featuring large album art (scales smoothly on pause/play), track title/artist, **Liked Songs** toggle, interactive seek bar, playback controls, and synced volume slider on the left, with lyrics rolling on the right.
+- **Living Ambient Background:** Dual-layer counter-rotating blurred album art with smooth crossfade between tracks, pre-blurred via an offscreen `<canvas>` for low GPU usage.
+- **Fullscreen Split View (`F`):** Immersive full-screen mode featuring high-res album art (scales smoothly on pause/play), track title/artist, **Liked Songs** toggle, draggable Spotify-style seek bar with timestamp preview, playback controls, and synced draggable volume slider on the left, with lyrics rolling on the right.
 - **Instrumental Countdown Dots:** Animated 3-dot indicator that fills progressively during instrumental breaks until the next verse begins.
 - **Real-Time Synced Lyrics (LRC):** Powered by [LRCLIB](https://lrclib.net/) with 60 FPS time interpolation, custom smooth scrolling, and preserved lyrics even while paused.
 - **Click-to-Seek:** Click any synced lyric line to jump to that exact timestamp. Hovering a line previews its timestamp (`mm:ss`).
 - **Sync Offset Controls:** Fine-tune timing (`-0.5s` / `+0.5s`) per track, saved automatically, with one-click reset on the offset value (`0.0s`).
 - **Multi-Language Translation:** Translate lyrics on the fly into English, Portuguese, Spanish, French, German, Italian, Japanese, Korean, Chinese, or Russian via the extension popup.
-- **Clean Screen Mode:** Header controls, scrollbar, and fullscreen cursor auto-hide after 3 seconds of inactivity.
-- **Quick Controls & Fallbacks:**
-  - Frosted glass pill controls for `Translate`, one-click **Copy lyrics**, font size (`A-` / `A+`, `14px`–`40px`), sync offset, fullscreen, and close
+- **Clean Screen Mode:** Floating header controls, scrollbar, and fullscreen cursor auto-hide after 3 seconds of inactivity.
+- **Minimal Apple-Style Header & Popover:**
+  - 4 clean icon buttons: **Translate**, **Options** (opens a frosted-glass popover with `Text Size` `14px`–`40px`, `Sync` offset, and one-click **Copy Lyrics**), **Fullscreen**, and **Close**
   - Automatic fallback to static lyrics ([Lyrics.ovh](https://lyrics.ovh/)) and manual title/artist search when a track isn't matched automatically
   - Local caching in `chrome.storage.local`
 
