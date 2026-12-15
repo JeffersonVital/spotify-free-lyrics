@@ -1,7 +1,11 @@
 const SETTINGS_KEY = "sfl_settings";
 
-const statusTextEl = document.getElementById("status-text");
+const trackCoverEl = document.getElementById("track-cover");
+const trackTitleEl = document.getElementById("track-title");
+const trackArtistEl = document.getElementById("track-artist");
 const toggleBtn = document.getElementById("toggle-panel-btn");
+const toggleLabelEl = document.getElementById("toggle-panel-label");
+const shortcutPillEl = document.getElementById("shortcut-pill");
 const fontSizeInput = document.getElementById("font-size");
 const fontSizeVal = document.getElementById("font-size-val");
 const autoScrollInput = document.getElementById("auto-scroll");
@@ -10,16 +14,41 @@ const clearCacheBtn = document.getElementById("clear-cache-btn");
 const feedbackEl = document.getElementById("feedback");
 
 let activeSpotifyTabId = null;
+let feedbackTimer = null;
 
 async function getActiveTab() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs[0] || null;
 }
 
+function setIdleStatus(message) {
+  trackCoverEl.hidden = true;
+  trackTitleEl.textContent = message;
+  trackTitleEl.classList.add("is-muted");
+  trackArtistEl.hidden = true;
+}
+
+function setTrackStatus(track) {
+  if (track.coverUrl) {
+    trackCoverEl.src = track.coverUrl;
+    trackCoverEl.hidden = false;
+  } else {
+    trackCoverEl.hidden = true;
+  }
+  trackTitleEl.textContent = track.title;
+  trackTitleEl.classList.remove("is-muted");
+  if (track.artist) {
+    trackArtistEl.textContent = track.artist;
+    trackArtistEl.hidden = false;
+  } else {
+    trackArtistEl.hidden = true;
+  }
+}
+
 async function initPopup() {
   const data = await chrome.storage.local.get(SETTINGS_KEY);
   const settings = data[SETTINGS_KEY] || {};
-  const fontSize = typeof settings.fontSize === "number" ? settings.fontSize : 24;
+  const fontSize = typeof settings.fontSize === "number" ? Math.max(14, Math.min(40, settings.fontSize)) : 24;
   const autoScroll = typeof settings.autoScroll === "boolean" ? settings.autoScroll : true;
   const targetLang = typeof settings.targetLang === "string" ? settings.targetLang : "pt";
 
@@ -34,17 +63,21 @@ async function initPopup() {
     try {
       const status = await chrome.tabs.sendMessage(tab.id, { type: "GET_STATUS" });
       if (status && status.track && status.track.title) {
-        statusTextEl.textContent = `Playing: ${status.track.title} — ${status.track.artist}`;
+        setTrackStatus(status.track);
       } else {
-        statusTextEl.textContent = "Spotify Web detected. Play a track.";
+        setIdleStatus("Spotify Web detected. Play a track.");
       }
-      toggleBtn.textContent = status && status.panelOpen ? "Hide Lyrics" : "Show Lyrics";
+      toggleLabelEl.textContent = status && status.panelOpen ? "Hide Lyrics" : "Show Lyrics";
+      shortcutPillEl.hidden = false;
     } catch {
-      statusTextEl.textContent = "Reload the Spotify Web tab to activate.";
+      setIdleStatus("Reload Spotify Web to activate.");
+      toggleLabelEl.textContent = "Show Lyrics";
+      shortcutPillEl.hidden = true;
     }
   } else {
-    statusTextEl.textContent = "Open Spotify Web (open.spotify.com) to use.";
-    toggleBtn.textContent = "Open Spotify Web";
+    setIdleStatus("Open Spotify Web to see lyrics.");
+    toggleLabelEl.textContent = "Open Spotify Web";
+    shortcutPillEl.hidden = true;
   }
 }
 
@@ -71,9 +104,9 @@ toggleBtn.addEventListener("click", async () => {
 
   try {
     const res = await chrome.tabs.sendMessage(activeSpotifyTabId, { type: "TOGGLE_PANEL" });
-    toggleBtn.textContent = res && res.panelOpen ? "Hide Lyrics" : "Show Lyrics";
+    toggleLabelEl.textContent = res && res.panelOpen ? "Hide Lyrics" : "Show Lyrics";
   } catch {
-    statusTextEl.textContent = "Reload the Spotify Web tab to activate.";
+    setIdleStatus("Reload Spotify Web to activate.");
   }
 });
 
@@ -93,10 +126,12 @@ targetLangSelect.addEventListener("change", () => {
 
 clearCacheBtn.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "CLEAR_CACHE" });
-  feedbackEl.textContent = "Cache cleared!";
-  setTimeout(() => {
-    feedbackEl.textContent = "";
-  }, 2500);
+  feedbackEl.textContent = "Lyrics cache cleared";
+  feedbackEl.hidden = false;
+  if (feedbackTimer) clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => {
+    feedbackEl.hidden = true;
+  }, 2200);
 });
 
 initPopup();

@@ -9,31 +9,51 @@
 <body>
   <div class="popup">
     <header class="header">
-      <div class="logo-dot"></div>
-      <div>
+      <div class="logo-badge" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor">
+          <path d="M13.426 2.574a2.831 2.831 0 0 0-4.797 1.55l3.247 3.247a2.831 2.831 0 0 0 1.55-4.797zM10.5 8.118l-2.619-2.62A63303.13 63303.13 0 0 0 4.74 9.075L2.065 12.12a1.287 1.287 0 0 0 1.816 1.816l3.06-2.688 3.56-3.129zM7.12 4.094a4.331 4.331 0 1 1 4.786 4.786l-3.974 3.493-3.06 2.689a2.787 2.787 0 0 1-3.933-3.933l2.676-3.045 3.505-3.99z"/>
+        </svg>
+      </div>
+      <div class="header-text">
         <h1>Spotify Free Lyrics</h1>
-        <p class="subtitle">Free real-time synced lyrics</p>
+        <p class="subtitle">Real-time synced lyrics</p>
       </div>
     </header>
 
     <section class="card" id="status-card">
-      <div class="status-text" id="status-text">Checking active tab...</div>
-      <button type="button" class="primary-btn" id="toggle-panel-btn">Toggle Lyrics</button>
+      <div class="now-playing">
+        <img id="track-cover" class="track-cover" alt="" hidden />
+        <div class="track-info">
+          <div class="track-title" id="track-title">Checking active tab...</div>
+          <div class="track-artist" id="track-artist" hidden></div>
+        </div>
+      </div>
+      <button type="button" class="primary-btn" id="toggle-panel-btn">
+        <span id="toggle-panel-label">Toggle Lyrics</span>
+        <kbd class="shortcut-pill" id="shortcut-pill" hidden>L</kbd>
+      </button>
     </section>
 
-    <section class="card">
+    <section class="card settings-card">
       <div class="field">
         <div class="field-header">
           <label for="font-size">Font size</label>
-          <span id="font-size-val">24px</span>
+          <span id="font-size-val" class="value-pill">24px</span>
         </div>
-        <input type="range" id="font-size" min="16" max="36" step="1" value="24" />
+        <input type="range" id="font-size" min="14" max="40" step="1" value="24" />
       </div>
 
-      <label class="checkbox-row">
-        <input type="checkbox" id="auto-scroll" checked />
+      <div class="card-divider"></div>
+
+      <label class="switch-row" for="auto-scroll">
         <span>Auto-scroll with music</span>
+        <span class="switch">
+          <input type="checkbox" id="auto-scroll" checked />
+          <span class="switch-track"></span>
+        </span>
       </label>
+
+      <div class="card-divider"></div>
 
       <div class="field">
         <div class="field-header">
@@ -56,7 +76,7 @@
 
     <footer class="footer">
       <button type="button" class="secondary-btn" id="clear-cache-btn">Clear lyrics cache</button>
-      <span class="feedback" id="feedback"></span>
+      <span class="feedback" id="feedback" hidden></span>
     </footer>
   </div>
   <script src="popup.js"></script>

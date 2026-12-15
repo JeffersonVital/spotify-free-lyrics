@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Spotify Free Lyrics",
-  "version": "1.0.0",
-  "description": "Free real-time synced lyrics for Spotify Web powered by LRCLIB.",
+  "version": "2.0.0",
+  "description": "Free Apple Music-inspired real-time synced lyrics and fullscreen mode for Spotify Web powered by LRCLIB.",
   "permissions": [
     "storage"
   ],
