@@ -292,7 +292,7 @@ html.sfl-lyrics-open [data-testid="topbar"] {
   max-width: 720px;
   margin: 0 auto 0 0;
   text-align: left;
-  font-size: calc(var(--sfl-font-size) * 1.15);
+  font-size: calc(var(--sfl-font-size) * 1.25);
 }
 
 @media (max-width: 900px) {
@@ -1269,11 +1269,11 @@ html.sfl-lyrics-open [data-testid="topbar"] {
   margin: 0 auto;
   text-align: center;
   white-space: pre-wrap;
-  font-size: calc(var(--sfl-font-size) - 2px);
-  line-height: 1.65;
-  letter-spacing: -0.015em;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
+  font-size: var(--sfl-font-size);
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .sfl-state {
